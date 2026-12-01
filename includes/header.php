@@ -418,7 +418,7 @@ if (!isSuperadmin() && sesionId() > 0) {
         <span><?= htmlspecialchars($_plan_custom) ?></span>
     <?php else: ?>
         <strong><?= htmlspecialchars($_plan_msg) ?></strong>
-        <span>Renueva tu suscripción para seguir disfrutando del servicio sin interrupciones.</span>
+        <span>Renueva tu suscripción.</span>
     <?php endif; ?>
 </div>
 <?php
