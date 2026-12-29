@@ -145,8 +145,9 @@ $ocultar_salidas = isCajero();
                 <label class="form-label">Tipo</label>
                 <select class="form-control" id="mov-tipo">
                     <option value="">Todos</option>
-                    <option value="entrada">Entrada</option>
+                    <option value="ingreso">Ingreso</option>
                     <option value="salida">Salida</option>
+                    <option value="ajuste">Ajuste Rápido</option>
                 </select>
             </div>
             <div class="col-12 col-md-4">
@@ -764,9 +765,15 @@ function loadMovimientos() {
             document.getElementById('mov-tabla-body').innerHTML = data.map(m => {
                 const dt = new Date(m.created_at);
                 const fechaStr = dt.toLocaleDateString('es-PE') + ' ' + dt.toLocaleTimeString('es-PE', {hour:'2-digit', minute:'2-digit'});
-                const tipoBadge = m.tipo === 'entrada'
-                    ? '<span class="badge badge-success"><i class="fas fa-arrow-down"></i> Entrada</span>'
-                    : '<span class="badge badge-danger"><i class="fas fa-arrow-up"></i> Salida</span>';
+                const esAjuste = (m.es_ajuste === true || m.es_ajuste === 't' || m.es_ajuste === 1);
+                let tipoBadge;
+                if (esAjuste) {
+                    tipoBadge = '<span class="badge" style="background:#fef3c7;color:#92400e"><i class="fas fa-sliders-h"></i> Ajuste Rápido</span>';
+                } else if (m.tipo === 'entrada') {
+                    tipoBadge = '<span class="badge badge-success"><i class="fas fa-arrow-down"></i> Ingreso</span>';
+                } else {
+                    tipoBadge = '<span class="badge badge-danger"><i class="fas fa-arrow-up"></i> Salida</span>';
+                }
                 const codigoTxt = m.num_items == 1 && m.producto_codigo
                     ? m.producto_codigo
                     : `<span style="color:var(--text-muted)">Varios</span>`;

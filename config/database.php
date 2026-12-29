@@ -125,30 +125,30 @@ function generarNumeroVenta(PDO $db): string
 
 function generarNumeroIngreso(PDO $db): string
 {
-    $prefijo = 'I' . date('Ymd') . '-';
-    $stmt = $db->prepare("
-        SELECT COALESCE(MAX(CAST(SUBSTRING(numero_ingreso FROM '[0-9]+$') AS INTEGER)), 0) AS ultimo
+    // Correlativo global por sucursal: 0001, 0002, ... (sin prefijo ni fecha).
+    // Solo considera codigos puramente numericos (los nuevos); ignora cualquier
+    // codigo legado con formato distinto.
+    $stmt = $db->query("
+        SELECT COALESCE(MAX(CAST(numero_ingreso AS INTEGER)), 0) AS ultimo
         FROM ingresos
-        WHERE numero_ingreso LIKE :prefijo
+        WHERE numero_ingreso ~ '^[0-9]+$'
     ");
-    $stmt->execute([':prefijo' => $prefijo . '%']);
     $ultimo = (int) ($stmt->fetch()['ultimo'] ?? 0);
 
-    return $prefijo . str_pad((string) ($ultimo + 1), 4, '0', STR_PAD_LEFT);
+    return str_pad((string) ($ultimo + 1), 4, '0', STR_PAD_LEFT);
 }
 
 function generarNumeroSalida(PDO $db): string
 {
-    $prefijo = 'S' . date('Ymd') . '-';
-    $stmt = $db->prepare("
-        SELECT COALESCE(MAX(CAST(SUBSTRING(numero_salida FROM '[0-9]+$') AS INTEGER)), 0) AS ultimo
+    // Correlativo global por sucursal: 0001, 0002, ... (sin prefijo ni fecha).
+    $stmt = $db->query("
+        SELECT COALESCE(MAX(CAST(numero_salida AS INTEGER)), 0) AS ultimo
         FROM salidas
-        WHERE numero_salida LIKE :prefijo
+        WHERE numero_salida ~ '^[0-9]+$'
     ");
-    $stmt->execute([':prefijo' => $prefijo . '%']);
     $ultimo = (int) ($stmt->fetch()['ultimo'] ?? 0);
 
-    return $prefijo . str_pad((string) ($ultimo + 1), 4, '0', STR_PAD_LEFT);
+    return str_pad((string) ($ultimo + 1), 4, '0', STR_PAD_LEFT);
 }
 
 function app_public_prefix(): string

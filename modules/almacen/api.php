@@ -269,6 +269,7 @@ switch ($action) {
                     i.created_at,
                     COALESCE(p.nombre_comercial, p.razon_social, 'Ajuste / sin proveedor') AS detalle,
                     COALESCE(i.observaciones, '') AS observaciones,
+                    (COALESCE(i.observaciones, '') LIKE 'Ajuste manual desde Inventario%') AS es_ajuste,
                     i.total,
                     i.estado,
                     (SELECT COUNT(*) FROM ingreso_detalles d WHERE d.ingreso_id = i.id) AS num_items,
@@ -292,6 +293,7 @@ switch ($action) {
                         ELSE 'Otro'
                     END AS detalle,
                     COALESCE(s.observaciones, '') AS observaciones,
+                    (COALESCE(s.observaciones, '') LIKE 'Ajuste manual desde Inventario%') AS es_ajuste,
                     s.total,
                     s.estado,
                     (SELECT COUNT(*) FROM salida_detalles d WHERE d.salida_id = s.id) AS num_items,
@@ -308,9 +310,17 @@ switch ($action) {
             ':q' => $q,
         ];
 
-        if (in_array($tipo, ['entrada', 'salida'], true)) {
-            $sql .= ' AND tipo = :tipo';
-            $params[':tipo'] = $tipo;
+        // Filtro por los 3 tipos visibles: Ingreso / Salida / Ajuste Rapido.
+        // "Ajuste Rapido" son ingresos o salidas con la observacion de ajuste manual.
+        if ($tipo === 'ingreso') {
+            $sql .= " AND tipo = 'entrada' AND es_ajuste = FALSE";
+        } elseif ($tipo === 'salida') {
+            $sql .= " AND tipo = 'salida' AND es_ajuste = FALSE";
+        } elseif ($tipo === 'ajuste') {
+            $sql .= " AND es_ajuste = TRUE";
+        } elseif (in_array($tipo, ['entrada'], true)) {
+            // compatibilidad: valor antiguo del filtro
+            $sql .= " AND tipo = 'entrada'";
         }
 
         $sql .= ' ORDER BY created_at DESC LIMIT 300';
