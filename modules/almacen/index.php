@@ -768,7 +768,7 @@ function loadMovimientos() {
                 const esAjuste = (m.es_ajuste === true || m.es_ajuste === 't' || m.es_ajuste === 1);
                 let tipoBadge;
                 if (esAjuste) {
-                    tipoBadge = '<span class="badge" style="background:#fef3c7;color:#92400e"><i class="fas fa-sliders-h"></i> Ajuste Rápido</span>';
+                    tipoBadge = '<span class="badge" style="background:#fef3c7;color:#92400e">Ajuste Rápido</span>';
                 } else if (m.tipo === 'entrada') {
                     tipoBadge = '<span class="badge badge-success"><i class="fas fa-arrow-down"></i> Ingreso</span>';
                 } else {
