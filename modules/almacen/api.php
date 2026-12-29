@@ -381,9 +381,12 @@ switch ($action) {
         $id = intval($_GET['id'] ?? 0);
         $stmt = $db->prepare("
             SELECT d.cantidad, d.precio_unitario, d.subtotal,
-                   p.nombre AS producto_nombre, p.codigo
+                   p.nombre AS producto_nombre, p.codigo,
+                   COALESCE(u.nombre, '') AS usuario
             FROM ingreso_detalles d
             JOIN productos p ON p.id = d.producto_id
+            JOIN ingresos i ON i.id = d.ingreso_id
+            LEFT JOIN public.usuarios u ON u.id = i.usuario_id
             WHERE d.ingreso_id = :id
             ORDER BY p.nombre
         ");
@@ -577,9 +580,11 @@ switch ($action) {
         $id = intval($_GET['id'] ?? 0);
         $stmt = $db->prepare("
             SELECT d.cantidad, d.costo_unitario, d.subtotal,
-                   p.nombre AS producto_nombre, p.codigo
+                   p.nombre AS producto_nombre, p.codigo,
+                   COALESCE(s.usuario, '') AS usuario
             FROM salida_detalles d
             JOIN productos p ON p.id = d.producto_id
+            JOIN salidas s ON s.id = d.salida_id
             WHERE d.salida_id = :id
             ORDER BY p.nombre
         ");

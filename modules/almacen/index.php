@@ -883,6 +883,9 @@ function verDetalleSalida(id, numero, estado) {
             }
             const total = items.reduce((s, i) => s + parseFloat(i.subtotal), 0);
             document.getElementById('detalle-body').innerHTML = `
+                <div style="margin-bottom:12px;font-size:.85rem;color:var(--text-muted)">
+                    Responsable: <strong style="color:var(--text)">${items[0].usuario || '—'}</strong>
+                </div>
                 <div class="table-wrap">
                     <table>
                         <thead><tr>
@@ -1232,6 +1235,9 @@ function verDetalle(id, numero, estado) {
             }
             const total = items.reduce((s, i) => s + parseFloat(i.subtotal), 0);
             document.getElementById('detalle-body').innerHTML = `
+                <div style="margin-bottom:12px;font-size:.85rem;color:var(--text-muted)">
+                    Responsable: <strong style="color:var(--text)">${items[0].usuario || '—'}</strong>
+                </div>
                 <div class="table-wrap">
                     <table>
                         <thead><tr>
