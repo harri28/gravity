@@ -563,92 +563,131 @@ switch ($action) {
     // ----------------------------------------------------------------
     case 'auditoria_pilsen_exportar':
         list($desde, $hastaDt) = reportesRangoFechas();
-        $P = [':desde' => $desde, ':hasta' => $hastaDt];
+        $hastaDate = substr($hastaDt, 0, 10);
 
-        $qIng = $db->prepare("
-            SELECT i.numero_ingreso AS \"N°\", i.created_at::timestamp(0) AS \"Fecha\",
-                   COALESCE(u.nombre,'') AS \"Responsable\",
-                   COALESCE(pr.nombre_comercial, pr.razon_social, 'Ajuste / sin proveedor') AS \"Origen\",
-                   p.codigo AS \"Código\", p.nombre AS \"Producto\",
-                   d.cantidad AS \"Cantidad\", d.precio_unitario AS \"P. Unit.\", d.subtotal AS \"Subtotal\",
-                   COALESCE(i.observaciones,'') AS \"Obs.\"
-            FROM ingreso_detalles d
-            JOIN ingresos i ON i.id = d.ingreso_id
-            JOIN productos p ON p.id = d.producto_id
-            LEFT JOIN proveedores pr ON pr.id = i.proveedor_id
-            LEFT JOIN public.usuarios u ON u.id = i.usuario_id
-            WHERE i.created_at BETWEEN :desde AND :hasta
-            ORDER BY i.created_at
+        // Stock de PILSEN al INICIO del dia 'desde' = stock actual - (movimientos
+        // de PILSEN desde 'desde' hasta ahora). Asi el saldo corrido cuadra con
+        // el stock real de hoy.
+        $qIni = $db->prepare("
+            SELECT (SELECT COALESCE(SUM(stock),0) FROM productos WHERE nombre ILIKE '%PILSEN%')
+                 - (
+                     COALESCE((SELECT SUM(d.cantidad) FROM ingreso_detalles d JOIN ingresos i ON i.id=d.ingreso_id JOIN productos p ON p.id=d.producto_id WHERE p.nombre ILIKE '%PILSEN%' AND i.created_at >= :d1),0)
+                   - COALESCE((SELECT SUM(d.cantidad) FROM salida_detalles d JOIN salidas s ON s.id=d.salida_id JOIN productos p ON p.id=d.producto_id WHERE p.nombre ILIKE '%PILSEN%' AND s.created_at >= :d2),0)
+                   - COALESCE((SELECT SUM(d.cantidad*COALESCE(d.factor_equivalencia,1)) FROM venta_detalles d JOIN ventas v ON v.id=d.venta_id JOIN productos p ON p.id=d.producto_id WHERE p.nombre ILIKE '%PILSEN%' AND v.estado='completada' AND v.created_at >= :d3),0)
+                   ) AS stock_inicial
         ");
-        $qIng->execute($P);
-        $ingRows = $qIng->fetchAll(PDO::FETCH_ASSOC);
+        $qIni->execute([':d1' => $desde, ':d2' => $desde, ':d3' => $desde]);
+        $stockInicial = (float) ($qIni->fetch()['stock_inicial'] ?? 0);
 
-        $qSal = $db->prepare("
-            SELECT s.numero_salida AS \"N°\", s.created_at::timestamp(0) AS \"Fecha\",
-                   s.motivo AS \"Motivo\", COALESCE(s.usuario,'') AS \"Responsable\",
-                   p.codigo AS \"Código\", p.nombre AS \"Producto\",
-                   d.cantidad AS \"Cantidad\", d.costo_unitario AS \"Costo\", d.subtotal AS \"Subtotal\",
-                   COALESCE(s.observaciones,'') AS \"Obs.\"
-            FROM salida_detalles d
-            JOIN salidas s ON s.id = d.salida_id
-            JOIN productos p ON p.id = d.producto_id
-            WHERE s.created_at BETWEEN :desde AND :hasta
-            ORDER BY s.created_at
+        // Movimientos unificados del rango (ingresos + salidas + ventas), con el
+        // delta que cada uno aplica al stock de PILSEN.
+        $qMov = $db->prepare("
+            SELECT * FROM (
+                SELECT i.created_at AS ts, 'Ingreso' AS tipo, i.numero_ingreso AS doc,
+                       p.nombre AS producto, d.cantidad AS cantidad, d.precio_unitario AS punit, d.subtotal AS subtotal,
+                       COALESCE(u.nombre,'') AS quien, COALESCE(i.observaciones,'') AS detalle,
+                       (p.nombre ILIKE '%PILSEN%') AS es_pilsen,
+                       CASE WHEN p.nombre ILIKE '%PILSEN%' THEN d.cantidad ELSE 0 END AS pilsen_delta
+                FROM ingreso_detalles d JOIN ingresos i ON i.id=d.ingreso_id JOIN productos p ON p.id=d.producto_id
+                LEFT JOIN public.usuarios u ON u.id=i.usuario_id
+                WHERE i.created_at BETWEEN :di AND :hi
+                UNION ALL
+                SELECT s.created_at, 'Salida', s.numero_salida, p.nombre, d.cantidad, d.costo_unitario, d.subtotal,
+                       COALESCE(s.usuario,''), TRIM(COALESCE(s.motivo,'')||' '||COALESCE(s.observaciones,'')),
+                       (p.nombre ILIKE '%PILSEN%'),
+                       CASE WHEN p.nombre ILIKE '%PILSEN%' THEN -d.cantidad ELSE 0 END
+                FROM salida_detalles d JOIN salidas s ON s.id=d.salida_id JOIN productos p ON p.id=d.producto_id
+                WHERE s.created_at BETWEEN :ds AND :hs
+                UNION ALL
+                SELECT v.created_at, 'Venta', COALESCE(NULLIF(v.serie,'')||'-'||v.correlativo, v.numero_venta), p.nombre,
+                       d.cantidad, d.precio_unitario, d.subtotal, v.vendedor,
+                       (CASE WHEN v.estado='anulada' THEN 'ANULADA' ELSE '' END) || (CASE WHEN v.por_consumo THEN ' (por consumo)' ELSE '' END),
+                       (p.nombre ILIKE '%PILSEN%'),
+                       CASE WHEN p.nombre ILIKE '%PILSEN%' AND v.estado='completada' THEN -(d.cantidad*COALESCE(d.factor_equivalencia,1)) ELSE 0 END
+                FROM venta_detalles d JOIN ventas v ON v.id=d.venta_id JOIN productos p ON p.id=d.producto_id
+                WHERE v.created_at BETWEEN :dv AND :hv
+            ) m ORDER BY ts
         ");
-        $qSal->execute($P);
-        $salRows = $qSal->fetchAll(PDO::FETCH_ASSOC);
+        $qMov->execute([
+            ':di' => $desde, ':hi' => $hastaDt, ':ds' => $desde, ':hs' => $hastaDt, ':dv' => $desde, ':hv' => $hastaDt,
+        ]);
+        $mov = $qMov->fetchAll(PDO::FETCH_ASSOC);
 
-        $qVen = $db->prepare("
-            SELECT COALESCE(NULLIF(v.serie,'')||'-'||v.correlativo, v.numero_venta) AS \"Comprobante\",
-                   v.created_at::timestamp(0) AS \"Fecha\", v.estado AS \"Estado\",
-                   CASE WHEN v.por_consumo THEN 'Sí' ELSE 'No' END AS \"Por consumo\",
-                   v.vendedor AS \"Vendedor\",
-                   p.codigo AS \"Código\", p.nombre AS \"Producto\",
-                   d.cantidad AS \"Cantidad\", d.precio_unitario AS \"P. Unit.\", d.subtotal AS \"Subtotal\"
-            FROM venta_detalles d
-            JOIN ventas v ON v.id = d.venta_id
-            JOIN productos p ON p.id = d.producto_id
-            WHERE v.created_at BETWEEN :desde AND :hasta
-            ORDER BY v.created_at
-        ");
-        $qVen->execute($P);
-        $venRows = $qVen->fetchAll(PDO::FETCH_ASSOC);
+        // Agrupar por dia
+        $byDay = [];
+        foreach ($mov as $r) {
+            $byDay[substr($r['ts'], 0, 10)][] = $r;
+        }
 
         $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
-        $renderTabla = function ($titulo, $rows) use ($esc) {
-            $html = '<h3 style="font-family:Arial">' . $esc($titulo) . ' (' . count($rows) . ')</h3>';
-            if (empty($rows)) {
-                return $html . '<p style="font-family:Arial">Sin registros en el rango.</p><br>';
-            }
-            $cols = array_keys($rows[0]);
-            $html .= '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11px">';
-            $html .= '<tr style="background:#1f2937;color:#ffffff;font-weight:bold">';
-            foreach ($cols as $c) { $html .= '<th>' . $esc($c) . '</th>'; }
-            $html .= '</tr>';
-            foreach ($rows as $r) {
-                $esPilsen = (stripos((string) ($r['Producto'] ?? ''), 'PILSEN') !== false);
-                $bg = $esPilsen ? ' style="background:#FFFF00"' : '';
-                $html .= '<tr' . $bg . '>';
-                foreach ($cols as $c) {
-                    $html .= '<td style="mso-number-format:\'\\@\'">' . $esc($r[$c]) . '</td>';
-                }
-                $html .= '</tr>';
-            }
-            $html .= '</table><br><br>';
-            return $html;
-        };
+        $fmt = function ($n) { $n = (float) $n; return (floor($n) == $n) ? (string) (int) $n : number_format($n, 2); };
 
         $fname = 'auditoria_pilsen_' . date('Ymd_His') . '.xls';
         header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
         header('Content-Disposition: attachment; filename="' . $fname . '"');
         header('Pragma: no-cache');
-        echo "\xEF\xBB\xBF"; // BOM para que Excel lea UTF-8
-        echo '<html><head><meta charset="UTF-8"></head><body>';
-        echo '<h2 style="font-family:Arial">Auditoría de movimientos — ' . $esc($desde) . ' a ' . $esc(substr($hastaDt, 0, 10)) . '</h2>';
-        echo '<p style="font-family:Arial">Las filas en amarillo corresponden a PILSEN.</p>';
-        echo $renderTabla('INGRESOS', $ingRows);
-        echo $renderTabla('SALIDAS', $salRows);
-        echo $renderTabla('VENTAS', $venRows);
+        echo "\xEF\xBB\xBF";
+        echo '<html><head><meta charset="UTF-8"></head><body style="font-family:Arial">';
+        echo '<h2>Auditoría PILSEN por día — ' . $esc($desde) . ' a ' . $esc($hastaDate) . '</h2>';
+        echo '<p>Filas en amarillo = PILSEN. "Mov. PILSEN" = efecto en el stock de PILSEN; el saldo cuadra con el stock actual.</p>';
+
+        $headers = ['Hora', 'Tipo', 'Documento', 'Producto', 'Cant.', 'P.Unit', 'Subtotal', 'Resp./Vendedor', 'Detalle', 'Mov. PILSEN'];
+        $numCols = [4, 5, 6]; // Cant, P.Unit, Subtotal -> numericas
+
+        $running = $stockInicial;
+        $cursor = new DateTime($desde);
+        $fin    = new DateTime($hastaDate);
+        $un_dia = new DateInterval('P1D');
+
+        for ($d = clone $cursor; $d <= $fin; $d->add($un_dia)) {
+            $key  = $d->format('Y-m-d');
+            $rows = isset($byDay[$key]) ? $byDay[$key] : [];
+
+            echo '<h3 style="margin-bottom:4px">DÍA ' . $esc($d->format('d/m/Y')) . '</h3>';
+            echo '<p style="margin:0 0 6px 0">Stock inicial PILSEN: <strong>' . $esc($fmt($running)) . '</strong></p>';
+
+            if (empty($rows)) {
+                echo '<p style="color:#6b7280">Sin movimientos este día.</p>';
+            } else {
+                echo '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-size:11px">';
+                echo '<tr style="background:#1f2937;color:#ffffff;font-weight:bold">';
+                foreach ($headers as $h) { echo '<th>' . $esc($h) . '</th>'; }
+                echo '</tr>';
+                foreach ($rows as $r) {
+                    $esPilsen = ($r['es_pilsen'] === 't' || $r['es_pilsen'] === true);
+                    $delta    = (float) $r['pilsen_delta'];
+                    $movTxt   = $esPilsen ? (($delta > 0 ? '+' : '') . $fmt($delta)) : '';
+                    $cells = [
+                        substr((string) $r['ts'], 11, 5),
+                        $r['tipo'],
+                        $r['doc'],
+                        $r['producto'],
+                        $fmt($r['cantidad']),
+                        $fmt($r['punit']),
+                        $fmt($r['subtotal']),
+                        $r['quien'],
+                        trim((string) $r['detalle']),
+                        $movTxt,
+                    ];
+                    $bg = $esPilsen ? ' style="background:#FFFF00"' : '';
+                    echo '<tr' . $bg . '>';
+                    foreach ($cells as $idx => $val) {
+                        $style = in_array($idx, $numCols, true) ? '' : ' style="mso-number-format:\'\\@\'"';
+                        echo '<td' . $style . '>' . $esc($val) . '</td>';
+                    }
+                    echo '</tr>';
+                }
+                echo '</table>';
+                // actualizar saldo con los deltas del dia
+                $dayDelta = 0;
+                foreach ($rows as $r) { $dayDelta += (float) $r['pilsen_delta']; }
+                $running += $dayDelta;
+            }
+
+            echo '<p style="margin:6px 0 2px 0">Stock actualizado PILSEN: <strong>' . $esc($fmt($running)) . '</strong></p>';
+            echo '<br>';
+        }
+
         echo '</body></html>';
         exit;
 
