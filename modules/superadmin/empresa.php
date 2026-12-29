@@ -525,9 +525,6 @@ $_sa_tema_oscuro = getSuperadminTemaOscuro();
             <button class="modal-close" onclick="cerrarModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
-            <div class="form-row">
-                <div class="form-group"><label>Nombre *</label><input type="text" id="eNombre" value="<?= htmlspecialchars($tenant['nombre']) ?>"></div>
-            </div>
             <div class="form-row cols2">
                 <div class="form-group">
                     <label>Plan</label>
@@ -1109,17 +1106,17 @@ async function toggleUsuario(id) {
 // ---- Configurar banner ----
 function abrirEditEmpresa() {
     document.getElementById('modalEmpresaOverlay').classList.add('active');
-    setTimeout(()=>document.getElementById('eNombre').focus(),80);
 }
 
 async function guardarEmpresa() {
-    const nombre       = document.getElementById('eNombre').value.trim();
+    // El nombre no se edita aqui (modal solo de banner): se reenvia el actual
+    // porque el backend lo exige para no borrarlo.
+    const nombre       = <?= json_encode($tenant['nombre']) ?>;
     const plan         = document.getElementById('ePlan').value;
     const plan_vence_at = document.getElementById('eVenceAt').value;
     const plan_banner_activo = document.getElementById('eBannerActivo').checked;
     const plan_banner_mensaje = document.getElementById('eBannerMensaje').value.trim();
     const plan_banner_cancelado = document.getElementById('eBannerCancelado').checked;
-    if (!nombre) { toast('El nombre es requerido','err'); return; }
 
     const r = await fetch(`${API}?action=tenant_actualizar`,{
         method:'POST',headers:{'Content-Type':'application/json'},
