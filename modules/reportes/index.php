@@ -134,9 +134,19 @@ include '../../includes/header.php';
     <button class="rep-tab" id="rep-tab-btn-paralizado" onclick="repSwitchTab('paralizado')">
         <i class="fas fa-snowflake"></i> Stock Paralizado
     </button>
+    <!-- ============================================================
+         PESTAÑA "AUDITORÍA" (OCULTA a propósito) — herramienta para exportar un
+         Excel de Ingresos/Salidas/Ventas día por día, con PILSEN en amarillo y
+         saldo corrido, para investigar descuadres de stock.
+         Sigue TODO activo: el pane (#rep-pane-audpilsen), el JS (apDescargar) y el
+         backend (modules/reportes/api.php -> acción 'auditoria_pilsen_exportar').
+         Para volver a mostrarla en futuras auditorías, solo DESCOMENTA este botón.
+         ============================================================ -->
+    <!--
     <button class="rep-tab" id="rep-tab-btn-audpilsen" onclick="repSwitchTab('audpilsen')">
         <i class="fas fa-file-excel"></i> Auditoría
     </button>
+    -->
 </div>
 
 <!-- ============================================================
