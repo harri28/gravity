@@ -556,6 +556,103 @@ switch ($action) {
         break;
 
     // ----------------------------------------------------------------
+    // AUDITORIA (TEMPORAL): Excel (.xls via tabla HTML) con Ingresos,
+    // Salidas y Ventas del rango. Resalta en amarillo las filas de PILSEN.
+    // Se genera sobre el schema de la sucursal activa (search_path).
+    // Borrar junto con la pestaña "Auditoria" cuando ya no se necesite.
+    // ----------------------------------------------------------------
+    case 'auditoria_pilsen_exportar':
+        list($desde, $hastaDt) = reportesRangoFechas();
+        $P = [':desde' => $desde, ':hasta' => $hastaDt];
+
+        $qIng = $db->prepare("
+            SELECT i.numero_ingreso AS \"N°\", i.created_at::timestamp(0) AS \"Fecha\",
+                   COALESCE(u.nombre,'') AS \"Responsable\",
+                   COALESCE(pr.nombre_comercial, pr.razon_social, 'Ajuste / sin proveedor') AS \"Origen\",
+                   p.codigo AS \"Código\", p.nombre AS \"Producto\",
+                   d.cantidad AS \"Cantidad\", d.precio_unitario AS \"P. Unit.\", d.subtotal AS \"Subtotal\",
+                   COALESCE(i.observaciones,'') AS \"Obs.\"
+            FROM ingreso_detalles d
+            JOIN ingresos i ON i.id = d.ingreso_id
+            JOIN productos p ON p.id = d.producto_id
+            LEFT JOIN proveedores pr ON pr.id = i.proveedor_id
+            LEFT JOIN public.usuarios u ON u.id = i.usuario_id
+            WHERE i.created_at BETWEEN :desde AND :hasta
+            ORDER BY i.created_at
+        ");
+        $qIng->execute($P);
+        $ingRows = $qIng->fetchAll(PDO::FETCH_ASSOC);
+
+        $qSal = $db->prepare("
+            SELECT s.numero_salida AS \"N°\", s.created_at::timestamp(0) AS \"Fecha\",
+                   s.motivo AS \"Motivo\", COALESCE(s.usuario,'') AS \"Responsable\",
+                   p.codigo AS \"Código\", p.nombre AS \"Producto\",
+                   d.cantidad AS \"Cantidad\", d.costo_unitario AS \"Costo\", d.subtotal AS \"Subtotal\",
+                   COALESCE(s.observaciones,'') AS \"Obs.\"
+            FROM salida_detalles d
+            JOIN salidas s ON s.id = d.salida_id
+            JOIN productos p ON p.id = d.producto_id
+            WHERE s.created_at BETWEEN :desde AND :hasta
+            ORDER BY s.created_at
+        ");
+        $qSal->execute($P);
+        $salRows = $qSal->fetchAll(PDO::FETCH_ASSOC);
+
+        $qVen = $db->prepare("
+            SELECT COALESCE(NULLIF(v.serie,'')||'-'||v.correlativo, v.numero_venta) AS \"Comprobante\",
+                   v.created_at::timestamp(0) AS \"Fecha\", v.estado AS \"Estado\",
+                   CASE WHEN v.por_consumo THEN 'Sí' ELSE 'No' END AS \"Por consumo\",
+                   v.vendedor AS \"Vendedor\",
+                   p.codigo AS \"Código\", p.nombre AS \"Producto\",
+                   d.cantidad AS \"Cantidad\", d.precio_unitario AS \"P. Unit.\", d.subtotal AS \"Subtotal\"
+            FROM venta_detalles d
+            JOIN ventas v ON v.id = d.venta_id
+            JOIN productos p ON p.id = d.producto_id
+            WHERE v.created_at BETWEEN :desde AND :hasta
+            ORDER BY v.created_at
+        ");
+        $qVen->execute($P);
+        $venRows = $qVen->fetchAll(PDO::FETCH_ASSOC);
+
+        $esc = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
+        $renderTabla = function ($titulo, $rows) use ($esc) {
+            $html = '<h3 style="font-family:Arial">' . $esc($titulo) . ' (' . count($rows) . ')</h3>';
+            if (empty($rows)) {
+                return $html . '<p style="font-family:Arial">Sin registros en el rango.</p><br>';
+            }
+            $cols = array_keys($rows[0]);
+            $html .= '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11px">';
+            $html .= '<tr style="background:#1f2937;color:#ffffff;font-weight:bold">';
+            foreach ($cols as $c) { $html .= '<th>' . $esc($c) . '</th>'; }
+            $html .= '</tr>';
+            foreach ($rows as $r) {
+                $esPilsen = (stripos((string) ($r['Producto'] ?? ''), 'PILSEN') !== false);
+                $bg = $esPilsen ? ' style="background:#FFFF00"' : '';
+                $html .= '<tr' . $bg . '>';
+                foreach ($cols as $c) {
+                    $html .= '<td style="mso-number-format:\'\\@\'">' . $esc($r[$c]) . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</table><br><br>';
+            return $html;
+        };
+
+        $fname = 'auditoria_pilsen_' . date('Ymd_His') . '.xls';
+        header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $fname . '"');
+        header('Pragma: no-cache');
+        echo "\xEF\xBB\xBF"; // BOM para que Excel lea UTF-8
+        echo '<html><head><meta charset="UTF-8"></head><body>';
+        echo '<h2 style="font-family:Arial">Auditoría de movimientos — ' . $esc($desde) . ' a ' . $esc(substr($hastaDt, 0, 10)) . '</h2>';
+        echo '<p style="font-family:Arial">Las filas en amarillo corresponden a PILSEN.</p>';
+        echo $renderTabla('INGRESOS', $ingRows);
+        echo $renderTabla('SALIDAS', $salRows);
+        echo $renderTabla('VENTAS', $venRows);
+        echo '</body></html>';
+        exit;
+
+    // ----------------------------------------------------------------
     // SESIONES DE CAJA (apertura -> cierre)
     // Una sesion = una caja desde que se abrio hasta que se cerro.
     // ----------------------------------------------------------------

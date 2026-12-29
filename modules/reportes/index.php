@@ -134,6 +134,9 @@ include '../../includes/header.php';
     <button class="rep-tab" id="rep-tab-btn-paralizado" onclick="repSwitchTab('paralizado')">
         <i class="fas fa-snowflake"></i> Stock Paralizado
     </button>
+    <button class="rep-tab" id="rep-tab-btn-audpilsen" onclick="repSwitchTab('audpilsen')">
+        <i class="fas fa-file-excel"></i> Auditoría
+    </button>
 </div>
 
 <!-- ============================================================
@@ -697,6 +700,38 @@ include '../../includes/header.php';
 
 </div><!-- /rep-pane-paralizado -->
 
+<!-- ============================================================
+     PANE: AUDITORÍA (temporal) — export Ingresos/Salidas/Ventas con PILSEN en amarillo
+     ============================================================ -->
+<div id="rep-pane-audpilsen" class="rep-pane" style="display:none">
+    <div class="card">
+        <div class="card-header">
+            <div class="card-title"><i class="fas fa-file-excel" style="color:#16a34a;margin-right:8px"></i>Auditoría — Excel de movimientos</div>
+        </div>
+        <div style="padding:16px">
+            <p style="font-size:.88rem;color:var(--text-muted);margin-bottom:14px">
+                Descarga un Excel con <strong>Ingresos, Salidas y Ventas</strong> del rango elegido.
+                Las filas de <strong>PILSEN</strong> se resaltan en <span style="background:#FFFF00;padding:1px 6px;border-radius:3px">amarillo</span>.
+            </p>
+            <div class="row" style="align-items:end;gap:12px">
+                <div class="col-6 col-md-3">
+                    <label class="form-label">Desde</label>
+                    <input type="date" id="ap-desde" class="form-control" value="2026-12-23">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label">Hasta</label>
+                    <input type="date" id="ap-hasta" class="form-control" value="2026-12-28">
+                </div>
+                <div class="col-12 col-md-auto">
+                    <button class="btn btn-success" onclick="apDescargar()">
+                        <i class="fas fa-download"></i> Descargar Excel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div><!-- /rep-pane-audpilsen -->
+
 
 <!-- ===================== MODAL: Ítems de la orden de compra ===================== -->
 <div class="modal-overlay" id="modal-oc-items">
@@ -844,6 +879,14 @@ function repDownload(url) {
     link.download = '';
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
     showToast('Descargando archivo Excel...', 'success');
+}
+
+// Auditoría (temporal): descarga Ingresos/Salidas/Ventas con PILSEN en amarillo.
+function apDescargar() {
+    const desde = document.getElementById('ap-desde').value;
+    const hasta = document.getElementById('ap-hasta').value;
+    if (!desde || !hasta) { showToast('Elige el rango de fechas', 'error'); return; }
+    repDownload(API + '?action=auditoria_pilsen_exportar&desde=' + encodeURIComponent(desde) + '&hasta=' + encodeURIComponent(hasta));
 }
 
 // ================================================================
